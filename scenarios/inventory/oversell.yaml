@@ -1,0 +1,35 @@
+id: inventory-oversell
+name: 20 người tranh 5 món cuối cùng
+tags: [concurrency, critical-path]
+owner: inventory
+severity: critical
+vars: { sku: "SKU-{{ .uid }}" }
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}", stock: 5 }
+  - use: login
+    with: { email: "qa+{{ .uid }}@example.com" }
+    capture: { token: token }
+steps:
+  - id: rush
+    name: 20 đơn cùng lúc
+    repeat: { times: 20, concurrency: 20 }
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .token }}" }
+      json: { sku: "{{ .sku }}", qty: 1 }
+    expect:
+      errors: 0
+      statuses: { eq: { "201": 5, "409": 15 } }
+  - name: Tồn kho về 0, không âm
+    postgres: { conn: inventory, query: "select stock from products where sku = $1", args: ["{{ .sku }}"] }
+    expect: { rows.0.stock: 0 }
+  - name: Chờ 5 đơn thanh toán xong
+    postgres: { conn: orders, query: "select count(*) filter (where status = 'PAID') as paid, count(*) as total from orders where sku = $1", args: ["{{ .sku }}"] }
+    expect: { rows.0: { eq: { paid: 5, total: 5 } } }
+    eventually: { timeout: 15s }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

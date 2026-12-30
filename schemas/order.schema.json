@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["id", "user_email", "sku", "qty", "amount", "status", "created_at"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "user_email": { "type": "string", "format": "email" },
+    "sku": { "type": "string" },
+    "qty": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "amount": { "type": "number", "exclusiveMinimum": 0 },
+    "status": { "enum": ["PENDING", "PAID", "CANCELLED"] },
+    "created_at": { "type": "string", "format": "date-time" }
+  }
+}

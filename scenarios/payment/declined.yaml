@@ -1,0 +1,44 @@
+id: payment-declined
+name: Thanh toán bị từ chối thì huỷ đơn và trả hàng về kho
+tags: [e2e, saga, critical-path]
+owner: payment
+severity: critical
+vars: { sku: "SKU-{{ .uid }}" }
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}", price: 60000000, stock: 4 }
+  - use: login
+    with: { email: "qa+{{ .uid }}@example.com" }
+    capture: { token: token }
+steps:
+  - id: create
+    name: Tạo đơn vượt hạn mức
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .token }}" }
+      json: { sku: "{{ .sku }}", qty: 1 }
+    expect: { status: 201 }
+    capture: { orderId: body.id }
+  - name: Có message payment.failed
+    kafka:
+      conn: main
+      topic: shop.payments
+      consume: { match: { value.order_id: "{{ .orderId }}" }, exact: 1, within: 10s }
+    expect: { message.value.type: payment.failed, message.value.status: DECLINED }
+  - name: Đơn chuyển sang CANCELLED
+    http: { service: order, path: "/v1/orders/{{ .orderId }}", headers: { Authorization: "Bearer {{ .token }}" } }
+    expect: { status: 200, body.status: CANCELLED }
+    eventually: { timeout: 10s }
+  - name: Hàng đã trả về kho
+    postgres: { conn: inventory, query: "select p.stock, r.released from products p join reservations r using (sku) where r.order_id = $1", args: ["{{ .orderId }}"] }
+    expect: { rows.0: { eq: { stock: 4, released: true } } }
+    eventually: { timeout: 5s }
+  - name: Và chỉ trả một lần
+    redis: { conn: stock, key: "stock:{ {{- .sku -}} }" }
+    expect: { value.available: "4" }
+    consistently: { timeout: 1s }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

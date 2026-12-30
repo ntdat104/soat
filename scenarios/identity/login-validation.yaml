@@ -1,0 +1,21 @@
+id: login-validation
+name: Đăng nhập từ chối dữ liệu sai
+description: Mỗi case là một kịch bản độc lập trên dashboard.
+tags: [api, validation, smoke]
+owner: identity
+severity: high
+cases:
+  - { name: email-sai-dinh-dang, vars: { body: { email: khong-phai-email, password: demo-pass }, status: 422, code: VALIDATION } }
+  - { name: email-trong,         vars: { body: { email: "", password: demo-pass },               status: 422, code: VALIDATION } }
+  - { name: sai-mat-khau,        vars: { body: { email: qa@example.com, password: sai-roi },     status: 401, code: BAD_CREDENTIALS } }
+  - { name: truong-la,           vars: { body: { email: qa@example.com, admin: true },           status: 400, code: BAD_JSON } }
+  - { name: sai-kieu-du-lieu,    vars: { body: { email: 123, password: demo-pass },              status: 400, code: BAD_JSON } }
+steps:
+  - id: login
+    name: "Gửi dữ liệu sai: {{ .caseName }}"
+    http: { service: identity, method: POST, path: /v1/login, json: "{{ .body }}" }
+    expect:
+      status: "{{ .status }}"
+      body: { schema: error.schema.json }
+      body.error.code: "{{ .code }}"
+      body.token: { exists: false }

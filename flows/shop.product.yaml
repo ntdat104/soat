@@ -1,0 +1,15 @@
+id: create-product
+description: Tạo sản phẩm riêng cho kịch bản, để các kịch bản chạy song song không giẫm lên nhau.
+params:
+  sku: null
+  price: 100000
+  stock: 10
+steps:
+  - id: put
+    name: "Tạo sản phẩm {{ .sku }}, tồn {{ .stock }}"
+    http:
+      service: inventory
+      method: PUT
+      path: "/v1/products/{{ .sku }}"
+      json: { name: "Hàng kiểm thử", price: "{{ .price }}", stock: "{{ .stock }}" }
+    expect: { status: 200, body.stock: "{{ .stock }}" }

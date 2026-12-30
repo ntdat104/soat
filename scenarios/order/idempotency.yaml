@@ -1,0 +1,42 @@
+id: order-idempotency
+name: Gửi trùng Idempotency-Key chỉ tạo một đơn
+tags: [e2e, idempotency, concurrency]
+owner: order
+severity: critical
+vars:
+  sku: "SKU-{{ .uid }}"
+  key: "{{ uuid }}"
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}", stock: 50 }
+  - use: login
+    with: { email: "qa+{{ .uid }}@example.com" }
+    capture: { token: token }
+steps:
+  - id: burst
+    name: Bấm nút đặt hàng 10 lần cùng lúc
+    repeat: { times: 10, concurrency: 10 }
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .token }}", Idempotency-Key: "{{ .key }}" }
+      json: { sku: "{{ .sku }}", qty: 1 }
+    expect:
+      errors: 0
+      statuses: { eq: { "201": 1, "200": 9 } }
+    capture: { orderId: results.0.body.id }
+  - name: DB chỉ có một đơn
+    postgres: { conn: orders, query: "select id from orders where sku = $1", args: ["{{ .sku }}"] }
+    expect: { count: 1, rows.0.id: "{{ .orderId }}" }
+  - name: Kafka chỉ có một message
+    kafka:
+      conn: main
+      topic: shop.orders
+      consume: { match: { value.sku: "{{ .sku }}" }, exact: 1, within: 8s, settle: 1s }
+  - name: Kho chỉ trừ một lần
+    postgres: { conn: inventory, query: "select stock from products where sku = $1", args: ["{{ .sku }}"] }
+    expect: { rows.0.stock: 49 }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

@@ -1,0 +1,42 @@
+id: payment-redelivery
+name: Kafka giao lại message không trừ tiền hai lần
+description: Đẩy thẳng message vào Kafka để thử riêng consumer của payment.
+tags: [kafka, idempotency]
+owner: payment
+severity: critical
+vars: { orderId: "{{ uuid }}" }
+steps:
+  - id: publish
+    name: Gửi cùng một message 3 lần
+    repeat: { times: 3 }
+    kafka:
+      conn: main
+      topic: shop.orders
+      produce:
+        key: "{{ .orderId }}"
+        headers: { event-type: order.created }
+        value: { type: order.created, order_id: "{{ .orderId }}", sku: SKU-BOOK, qty: 1, amount: 120000 }
+    expect: { errors: 0 }
+  - name: Chỉ một payment.completed
+    kafka:
+      conn: main
+      topic: shop.payments
+      consume: { match: { value.order_id: "{{ .orderId }}" }, exact: 1, within: 8s, settle: 1500ms }
+  - name: Chỉ một dòng trong DB payments
+    postgres: { conn: payments, query: "select amount, status from payments where order_id = $1", args: ["{{ .orderId }}"] }
+    expect: { count: 1, rows.0: { eq: { amount: 120000, status: COMPLETED } } }
+  - name: Message hỏng không làm chết consumer
+    kafka: { conn: main, topic: shop.orders, produce: { key: rac, value: "khong phai json" } }
+  - set: { nextId: "{{ uuid }}" }
+  - name: Gửi tiếp một message hợp lệ
+    kafka:
+      conn: main
+      topic: shop.orders
+      produce: { key: rac, value: { type: order.created, order_id: "{{ .nextId }}", sku: SKU-BOOK, qty: 1, amount: 1000 } }
+  - name: Consumer vẫn xử lý message sau đó
+    postgres: { conn: payments, query: "select status from payments where order_id = $1", args: ["{{ .nextId }}"] }
+    expect: { rows.0.status: COMPLETED }
+    eventually: { timeout: 8s }
+teardown:
+  - name: Xoá thanh toán giả
+    postgres: { conn: payments, exec: "delete from payments where order_id = any($1::uuid[])", args: [["{{ .orderId }}", "{{ .nextId }}"]] }

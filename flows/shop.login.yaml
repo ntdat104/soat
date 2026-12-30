@@ -1,0 +1,16 @@
+id: login
+description: Đăng nhập và trả về token.
+params:
+  email: null          # null nghĩa là bắt buộc truyền vào
+steps:
+  - id: login
+    name: "Đăng nhập {{ .email }}"
+    http:
+      service: identity
+      method: POST
+      path: /v1/login
+      json: { email: "{{ .email }}", password: "{{ .password }}" }
+    expect:
+      status: 200
+      body.token: { type: string, len: 48 }
+    capture: { token: body.token }

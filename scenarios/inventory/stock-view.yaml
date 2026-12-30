@@ -1,0 +1,28 @@
+id: stock-cluster-view
+name: Tồn kho trên Redis Cluster luôn khớp DB
+tags: [redis, cache, smoke]
+owner: inventory
+severity: normal
+vars: { sku: "SKU-{{ .uid }}" }
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}", price: 99000.5, stock: 42 }
+steps:
+  - name: Hash nằm đúng trên cluster
+    redis: { conn: stock, key: "stock:{ {{- .sku -}} }" }
+    expect: { type: hash, value: { eq: { available: "42", price: "99000.50" } }, node: { type: string } }
+  - name: Giả lập mất cache
+    redis: { conn: stock, cmd: [DEL, "stock:{ {{- .sku -}} }"] }
+    expect: { value: 1 }
+  - name: API tự nạp lại từ DB
+    http: { service: inventory, path: "/v1/products/{{ .sku }}" }
+    expect: { status: 200, body.available: 42, body.price: 99000.5 }
+  - name: Cache đã có lại
+    redis: { conn: stock, key: "stock:{ {{- .sku -}} }" }
+    expect: { exists: true, value.available: "42" }
+  - name: Sản phẩm không tồn tại
+    http: { service: inventory, path: /v1/products/KHONG-CO }
+    expect: { status: 404, body: { schema: error.schema.json } }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

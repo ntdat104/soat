@@ -1,0 +1,10 @@
+id: delete-missing-product
+name: Xoá sản phẩm không tồn tại phải trả 404
+description: Ví dụ về cách ly. Kịch bản vẫn chạy và hiện trên dashboard nhưng không chặn phát hành.
+tags: [api]
+owner: inventory
+severity: low
+quarantine: chờ thống nhất API trả 204 hay 404
+steps:
+  - http: { service: inventory, method: DELETE, path: "/v1/products/KHONG-CO-{{ .uid }}" }
+    expect: { status: 404 }

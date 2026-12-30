@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soát</title>
+<style>
+:root {
+  color-scheme: light;
+  --ground: #e9edf2; --panel: #ffffff; --sunk: #f4f6f9; --ink: #152238; --muted: #566377; --line: #d5dce5;
+  --accent: #1d5fc4; --on-accent: #ffffff;
+  --pass: #257de0; --pass-soft: #cfe2f9; --fail: #dc3c3d; --fail-soft: #fbe3e3; --err: #f2a600; --err-soft: #fdf0cf; --idle: #aab4c1;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #10161e; --panel: #19212b; --sunk: #131a23; --ink: #e4eaf2; --muted: #98a5b6; --line: #2c3743;
+  --accent: #6aabf1; --on-accent: #0c1622;
+  --pass: #338ced; --pass-soft: #1c3b5e; --fail: #e0454a; --fail-soft: #46232a; --err: #d28e05; --err-soft: #443514; --idle: #566273;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 "Segoe UI Variable Text", "Avenir Next", "Noto Sans", "Helvetica Neue", sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 18px; line-height: 1.3; font-weight: 650; }
+h3 { font-size: 15px; font-weight: 650; }
+button, input { font: inherit; color: inherit; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+.top { background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.top > div { max-width: 1440px; margin: auto; padding: 0 24px; min-height: 56px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.brand { font-size: 21px; font-weight: 750; letter-spacing: -.02em; }
+.brand small { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); margin-left: 8px; }
+nav { display: flex; align-self: stretch; }
+nav a { display: flex; align-items: center; padding: 0 12px; min-height: 56px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; border-top: 3px solid transparent; }
+nav a:hover { color: var(--ink); }
+nav a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.push { margin-left: auto; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+main { max-width: 1440px; margin: auto; padding: 24px; display: grid; gap: 32px; }
+main > * { min-width: 0; }
+
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 14px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.tiny { min-height: 28px; padding: 2px 10px; font-size: 13px; }
+.chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 2px 12px; min-height: 30px; font-size: 13px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+input[type="search"], input[type="password"] { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; min-height: 36px; min-width: 0; }
+
+.st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ic { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 800; line-height: 1; color: #fff; background: var(--idle); flex: none; }
+.ic.passed, .ic.up { background: var(--pass); }
+.ic.failed, .ic.down { background: var(--fail); border-radius: 4px; }
+.ic.error, .ic.degraded { background: var(--err); color: #1c1503; border-radius: 4px; }
+.ic.running { background: none; border: 3px solid var(--pass-soft); border-top-color: var(--pass); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+
+/* verdict */
+.verdict { background: var(--panel); border-left: 8px solid var(--idle); padding: 24px 28px; display: grid; gap: 16px; }
+.verdict.passed { border-color: var(--pass); } .verdict.failed { border-color: var(--fail); } .verdict.error { border-color: var(--err); } .verdict.running { border-color: var(--pass); }
+.verdict h1 { font-size: clamp(26px, 3.2vw, 38px); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+.verdict ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.verdict li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; }
+.verdict li p { overflow-wrap: anywhere; }
+.bar { display: flex; gap: 2px; height: 10px; }
+.bar i { display: block; min-width: 3px; border-radius: 2px; }
+.bar .passed { background: var(--pass); } .bar .failed { background: var(--fail); } .bar .error { background: var(--err); } .bar .rest { background: var(--line); }
+
+.sec { display: grid; gap: 12px; }
+.sec > header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+
+/* system map */
+.sys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line); }
+.sys > div { padding: 16px; border-left: 1px solid var(--line); }
+.sys > div:first-child { border-left: 0; }
+.sys h3 { margin-bottom: 8px; }
+.node { width: 100%; border: 0; background: none; text-align: left; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 18px minmax(0, 1fr) 72px 64px; align-items: center; gap: 10px; }
+.node b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.node:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.node span:last-child { text-align: right; color: var(--muted); font-size: 13px; }
+.node svg { width: 72px; height: 22px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; font-size: 13px; margin: 0; padding: 4px 0 12px 28px; }
+.facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts .bad { grid-column: 1 / -1; color: var(--fail); font-weight: 600; }
+
+/* charts */
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.chart { background: var(--panel); border: 1px solid var(--line); padding: 16px; min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 12px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+
+/* tables */
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 600; font-size: 13px; color: var(--muted); }
+th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sunk); }
+.num { text-align: right; }
+.cells { display: flex; gap: 2px; }
+.cell { width: 18px; height: 22px; border: 0; padding: 0; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: 800; background: var(--line); color: var(--ink); display: grid; place-items: center; flex: none; }
+.cell.passed { background: var(--pass-soft); } .cell.failed { background: var(--fail); color: #fff; } .cell.error { background: var(--err); color: #1c1503; }
+.cell.none { background: none; border: 1px solid var(--line); cursor: default; }
+.link { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: inherit; }
+.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tag { font-size: 13px; color: var(--muted); }
+.tag + .tag::before { content: ", "; }
+.cov th.v { vertical-align: bottom; padding: 8px 0; width: 34px; }
+.cov th.v span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; }
+.cov td.d { padding: 0; text-align: center; border-left: 1px solid var(--line); }
+.cov td.d i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--pass); vertical-align: middle; }
+.cov tfoot td { background: var(--sunk); font-size: 13px; }
+
+/* run detail */
+.run { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; }
+.list { background: var(--panel); border: 1px solid var(--line); max-height: calc(100vh - 110px); overflow: auto; position: sticky; top: 80px; }
+.list .tools { position: sticky; top: 0; background: var(--panel); padding: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.item { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 10px 12px; cursor: pointer; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; }
+.item:hover { background: var(--sunk); }
+.item[aria-current] { background: var(--pass-soft); }
+.item .small { overflow-wrap: anywhere; }
+.detail { display: grid; gap: 24px; min-width: 0; }
+.note { padding: 12px 16px; background: var(--sunk); border-left: 4px solid var(--idle); overflow-wrap: anywhere; }
+.note.failed { border-color: var(--fail); background: var(--fail-soft); } .note.error { border-color: var(--err); background: var(--err-soft); }
+
+/* swimlanes: which system was touched, when, for how long */
+.lanes { background: var(--panel); border: 1px solid var(--line); overflow-x: auto; }
+.lanes > div { min-width: 560px; padding: 0 16px 12px 0; }
+.lane { display: grid; grid-template-columns: 170px minmax(0, 1fr); }
+.lane > b { font-weight: 600; font-size: 13px; padding: 6px 12px 6px 16px; border-top: 1px solid var(--line); line-height: 1.3; }
+.lane > b small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.track { position: relative; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: 25% 100%; background-position: -1px 0; }
+.axis { position: relative; height: 26px; font-size: 12px; color: var(--muted); }
+.axis span { position: absolute; bottom: 4px; transform: translateX(-50%); white-space: nowrap; }
+.axis span:first-child { transform: none; } .axis span:last-child { transform: translateX(-100%); }
+.phase { position: absolute; inset: 0 auto 0 0; background: var(--ink); opacity: .05; pointer-events: none; }
+.blk { position: absolute; height: 14px; border: 0; padding: 0; border-radius: 3px; background: var(--pass); cursor: pointer; min-width: 4px; }
+.blk.wait { background: repeating-linear-gradient(115deg, var(--pass) 0 5px, var(--pass-soft) 5px 9px); }
+.blk.failed { background: var(--fail); } .blk.error { background: var(--err); } .blk.running { background: var(--pass-soft); }
+.blk:hover, .blk:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.steps { background: var(--panel); border: 1px solid var(--line); }
+.steps > h3 { padding: 10px 16px; background: var(--sunk); border-bottom: 1px solid var(--line); font-size: 13px; }
+details.step { border-bottom: 1px solid var(--line); }
+details.step:last-child { border-bottom: 0; }
+.step > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 64px; gap: 10px; align-items: center; padding: 9px 16px; }
+.step > summary::-webkit-details-marker { display: none; }
+.step > summary:hover { background: var(--sunk); }
+.step.skipped > summary { color: var(--muted); }
+.step.mark > summary { box-shadow: inset 4px 0 var(--accent); }
+.body { padding: 4px 16px 20px 44px; display: grid; gap: 16px; min-width: 0; }
+.checks td, .checks th { padding: 5px 10px; font-size: 13px; vertical-align: top; }
+.checks code, pre { font-family: var(--mono); font-size: 12.5px; }
+.checks code { overflow-wrap: anywhere; }
+.checks tr.no { background: var(--fail-soft); }
+.ev { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ev > div { min-width: 0; }
+.ev header { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
+pre { margin: 0; background: var(--sunk); border: 1px solid var(--line); padding: 12px; overflow: auto; max-height: 360px; line-height: 1.5; }
+
+.empty { background: var(--panel); border: 1px solid var(--line); padding: 28px; display: grid; gap: 10px; justify-items: start; }
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--panel); font-size: 13px; padding: 8px 12px; border-radius: 6px; max-width: 320px; white-space: pre-line; overflow-wrap: anywhere; }
+#toast { position: fixed; z-index: 21; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 10px 18px; border-radius: 6px; max-width: min(640px, 92vw); white-space: pre-line; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+dialog { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 24px; width: min(860px, 94vw); }
+dialog::backdrop { background: rgb(10 16 26 / .55); }
+dialog pre { max-height: 62vh; }
+@media (max-width: 1000px) {
+  .run, .charts, .ev { grid-template-columns: minmax(0, 1fr); }
+  .list { position: static; max-height: 320px; }
+  .sys { grid-template-columns: 1fr 1fr; }
+  .sys > div:nth-child(odd) { border-left: 0; } .sys > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+@media (max-width: 620px) {
+  main { padding: 16px; } .top > div { padding: 0 16px; gap: 4px 16px; } .top .push { margin-left: 0; padding-bottom: 10px; }
+  .sys { grid-template-columns: minmax(0, 1fr); } .sys > div { border-left: 0; border-top: 1px solid var(--line); }
+  .body { padding-left: 16px; } .verdict { padding: 18px; }
+  .step > summary { grid-template-columns: 18px minmax(0, 1fr) 64px; } .step > summary .where { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ic.running { animation-duration: 4s; } }
+</style>
+</head>
+<body>
+<header class="top"><div id="top"></div></header>
+<main id="main"></main>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+<!--SOAT_DATA-->
+<script>
+"use strict";
+/* ---------- helpers: every value goes through textContent, never innerHTML ---------- */
+const $ = id => document.getElementById(id);
+function put(el, kids) { for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : String(k)); return el; }
+function set(el, props) {
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") Object.assign(el.style, v);
+    else if (k === "tip") tip(el, v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  return el;
+}
+const h = (tag, props, ...kids) => put(set(document.createElement(tag), props), kids);
+const s = (tag, props, ...kids) => put(set(document.createElementNS("http://www.w3.org/2000/svg", tag), props), kids);
+function tip(el, text) {
+  const t = $("tip");
+  const show = e => {
+    t.textContent = typeof text === "function" ? text() : text; t.hidden = false;
+    const r = el.getBoundingClientRect(), x = e.clientX ?? r.left + r.width / 2, y = e.clientY ?? r.top;
+    t.style.left = Math.max(8, Math.min(x + 12, innerWidth - t.offsetWidth - 8)) + "px";
+    t.style.top = (y - t.offsetHeight - 12 < 8 ? y + 18 : y - t.offsetHeight - 12) + "px";
+  };
+  el.addEventListener("pointermove", show); el.addEventListener("focus", () => show({}));
+  for (const e of ["pointerleave", "blur", "click"]) el.addEventListener(e, () => { t.hidden = true; });
+}
+let toastTimer;
+function toast(msg) { $("toast").textContent = msg; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 5000); }
+const nf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+const dur = ms => ms == null ? "" : ms < 1 ? "<1 ms" : ms < 1000 ? nf.format(Math.round(ms)) + " ms" : ms < 60000 ? nf.format(ms / 1000) + " s" : Math.floor(ms / 60000) + " phút " + Math.round(ms % 60000 / 1000) + " s";
+const when = t => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", day: "2-digit", month: "2-digit" });
+const LABEL = { passed: "Đạt", failed: "Sai", error: "Lỗi", skipped: "Bỏ qua", running: "Đang chạy", pending: "Đang chờ", up: "Hoạt động", degraded: "Suy giảm", down: "Mất kết nối" };
+const GLYPH = { passed: "✓", up: "✓", failed: "✕", down: "✕", error: "!", degraded: "!", skipped: "–", pending: "", running: "" };
+const KIND = { service: "Service", postgres: "PostgreSQL", redis: "Redis", kafka: "Kafka" };
+const TRIG = { dashboard: "từ dashboard", cli: "từ dòng lệnh", ci: "từ CI" };
+const SEV = { critical: "Nghiêm trọng", high: "Cao", normal: "Vừa", low: "Thấp" };
+const icon = st => h("span", { class: "ic " + st, role: "img", "aria-label": LABEL[st] || st }, GLYPH[st]);
+const status = st => h("span", { class: "st" }, icon(st), LABEL[st] || st);
+const bad = st => st === "failed" || st === "error";
+const comp = id => { const [k, ...n] = id.split(":"); return { kind: KIND[k] || k, name: n.join(":") }; };
+const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+/* ---------- data ---------- */
+const baked = $("soat-data") ? JSON.parse($("soat-data").textContent) : null;
+const S = { ov: null, sc: null, run: null, scen: null, live: false, openNodes: new Set(), openSteps: new Set(), mark: null, q: "", filter: "all", tags: new Set(), pick: new Set(), activeRun: null };
+
+async function api(path, body) {
+  const r = await fetch("api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Soat": "1" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "login") { login(); throw new Error("Cần mã truy cập"); }
+  if (!r.ok) throw new Error(d.error || "Máy chủ trả về " + r.status);
+  return d;
+}
+function login() {
+  const d = $("dlg"); if (d.open) return;
+  const inp = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Mã truy cập" });
+  const msg = h("p", { class: "small", role: "alert" });
+  d.replaceChildren(h("form", { style: { display: "grid", gap: "12px" }, onsubmit: async e => {
+    e.preventDefault();
+    try { await api("login", { token: inp.value }); d.close(); boot(); } catch (x) { msg.textContent = x.message; }
+  } }, h("h2", {}, "Nhập mã truy cập"), h("p", { class: "muted" }, "Mã nằm trong biến SOAT_TOKEN của máy chủ."), inp, msg, h("button", { class: "btn go" }, "Mở dashboard")));
+  d.showModal();
+}
+async function start(sel) {
+  try { const r = await api("runs", sel); S.pick.clear(); location.hash = "#/lan-chay/" + r.id; }
+  catch (e) { toast(e.message); }
+}
+const stop = id => api("runs/" + id + "/cancel", {}).then(() => toast("Đang dừng, chờ dọn dẹp dữ liệu"), e => toast(e.message));
+
+/* ---------- routing ---------- */
+const route = () => { const p = location.hash.replace(/^#\/?/, "").split("/"); return { view: p[0] || "tong-quan", id: p[1], key: p[2] ? decodeURIComponent(p.slice(2).join("/")) : null }; };
+const goRun = (id, key) => { location.hash = "#/lan-chay/" + id + (key ? "/" + encodeURIComponent(key) : ""); };
+
+async function load() {
+  const r = route();
+  try {
+    if (baked) {
+      S.run = baked;
+      S.scen = baked.scenarios.find(x => x.key === r.key) || firstInteresting(baked);
+    } else {
+      S.ov = await api("overview");
+      S.activeRun = S.ov.active ? await api("runs/" + S.ov.active) : null;
+      if (r.view === "kich-ban" || !S.sc) S.sc = await api("scenarios");
+      if (r.view === "lan-chay" && r.id) {
+        S.run = await api("runs/" + r.id);
+        const k = r.key || (S.scen && S.run.id === S.scenRun && !S.autoPick ? S.scen.key : (firstInteresting(S.run) || {}).key);
+        S.autoPick = !r.key; S.scenRun = S.run.id;
+        S.scen = k ? await api("runs/" + r.id + "/scenario?key=" + encodeURIComponent(k)) : null;
+      }
+    }
+    draw();
+  } catch (e) {
+    if (!S.ov && !S.run) $("main").replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Chưa tải được dữ liệu"), h("p", {}, e.message), h("button", { class: "btn", onclick: load }, "Tải lại")));
+    else toast(e.message);
+  }
+}
+const firstInteresting = r => r.scenarios.find(x => bad(x.status) && !x.quarantine) || r.scenarios.find(x => x.status === "running") || r.scenarios.find(x => bad(x.status)) || r.scenarios[0];
+
+let pending, again = false;
+function refresh() { // coalesce bursts of events into one reload at a time
+  if (pending) { again = true; return; }
+  pending = setTimeout(async () => { await load(); pending = null; if (again) { again = false; refresh(); } }, 250);
+}
+
+/* ---------- shell ---------- */
+function drawTop() {
+  const r = route();
+  const tab = (id, label) => h("a", { href: "#/" + id, "aria-current": r.view === id ? "page" : null }, label);
+  const act = S.activeRun;
+  $("top").replaceChildren(...[
+    h("div", { class: "brand" }, "Soát", h("small", {}, baked ? baked.env : S.ov ? S.ov.env : "")),
+    baked ? h("span", { class: "muted small" }, "Báo cáo tĩnh, lượt " + baked.id) : h("nav", { "aria-label": "Trang" }, tab("tong-quan", "Tổng quan"), tab("kich-ban", "Kịch bản"), tab("lan-chay", "Lượt chạy")),
+    h("div", { class: "row push" },
+      baked ? null : h("span", { class: "muted small" }, S.live ? "Cập nhật trực tiếp" : "Mất kết nối, đang thử lại"),
+      h("button", { class: "btn tiny", onclick: () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; mem.set("soat-theme", t); drawTop(); } }, document.documentElement.dataset.theme === "dark" ? "Nền sáng" : "Nền tối"),
+      baked ? null : act ? h("button", { class: "btn", onclick: () => goRun(act.id) }, "Xem lượt đang chạy") : h("button", { class: "btn go", onclick: () => start({}) }, "Chạy tất cả"))
+  ].filter(Boolean));
+}
+function draw() {
+  drawTop();
+  const v = baked ? "lan-chay" : route().view, f = document.activeElement, fid = f && f.id, pos = fid && f.selectionStart;
+  const list = document.querySelector(".list"), top = list ? list.scrollTop : 0;
+  $("tip").hidden = true;
+  $("main").replaceChildren(...[v === "kich-ban" ? viewScenarios() : v === "lan-chay" ? (baked || route().id ? viewRun() : viewRuns()) : viewOverview()].flat(9).filter(Boolean));
+  const nl = document.querySelector(".list"); if (nl) nl.scrollTop = top;
+  if (fid && $(fid)) { $(fid).focus({ preventScroll: true }); if (pos != null && $(fid).setSelectionRange) $(fid).setSelectionRange(pos, pos); }
+}
+
+/* ---------- overview ---------- */
+function progress(t) {
+  const rest = t.total - (t.passed || 0) - (t.failed || 0) - (t.error || 0);
+  return h("div", { class: "bar", role: "img", "aria-label": `Đạt ${t.passed || 0}, sai ${t.failed || 0}, lỗi ${t.error || 0}, còn lại ${rest}` },
+    [["passed", t.passed], ["failed", t.failed], ["error", t.error], ["rest", rest]].filter(x => x[1]).map(([c, n]) => h("i", { class: c, style: { flex: n } })));
+}
+function viewOverview() {
+  return [verdict(), h("div", { id: "sys" }, system()), charts(), stability()];
+}
+function verdict() {
+  const act = S.activeRun, full = S.ov.runs.find(r => !r.filter) || S.ov.runs[0];
+  if (act) {
+    const t = act.totals, done = t.total - (t.running || 0) - (t.pending || 0);
+    return h("section", { class: "verdict running" }, h("h1", {}, `Đang chạy: xong ${done} trong ${t.total} kịch bản`), progress(t),
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => goRun(act.id) }, "Xem chi tiết"), h("button", { class: "btn", onclick: () => stop(act.id) }, "Dừng")));
+  }
+  if (!full) return h("section", { class: "verdict" }, h("h1", {}, "Chưa có lượt chạy nào"), h("p", {}, "Chạy toàn bộ kịch bản để biết hệ thống có sẵn sàng phát hành hay không."),
+    h("div", {}, h("button", { class: "btn go", onclick: () => start({}) }, "Chạy tất cả")));
+  const t = full.totals, n = (t.failed || 0) + (t.error || 0) - (t.quarantined || 0);
+  const head = full.status === "passed" ? "Sẵn sàng phát hành" : full.status === "failed" ? `Chưa nên phát hành: ${n} kịch bản không đạt` : "Chưa kết luận được: có kịch bản không chạy được";
+  const fails = Object.entries(S.ov.history).filter(([, c]) => c[0] && c.find(x => x.run === full.id && bad(x.status))).map(([k]) => k);
+  const quar = new Set((S.sc ? S.sc.scenarios : []).filter(x => x.quarantine).map(x => x.id));
+  const show = fails.filter(k => !quar.has(k.split("[")[0]));
+  return h("section", { class: "verdict " + full.status }, h("h1", {}, head),
+    h("p", { class: "muted" }, `Lượt ${full.filter ? "chạy một phần (" + full.filter + ")" : "chạy đầy đủ"} lúc ${when(full.started_at)}, ${TRIG[full.trigger] || full.trigger}, mất ${dur(full.duration_ms)}${full.commit ? ", commit " + full.commit : ""}`),
+    progress(t),
+    h("p", {}, `${t.passed || 0} đạt, ${t.failed || 0} sai, ${t.error || 0} lỗi` + (t.skipped ? `, ${t.skipped} bỏ qua` : "") + (t.flaky ? `, ${t.flaky} chập chờn` : "") + (t.quarantined ? `. Trong đó ${t.quarantined} đang cách ly nên không tính vào kết luận.` : "")),
+    show.length ? h("ul", {}, show.slice(0, 6).map(k => h("li", {}, icon(S.ov.history[k].find(x => x.run === full.id).status), h("p", {}, h("a", { href: "#/lan-chay/" + full.id + "/" + encodeURIComponent(k) }, nameOf(k)))))) : null,
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => goRun(full.id) }, "Mở lượt chạy này"),
+      show.length ? h("button", { class: "btn", onclick: () => start({ ids: [...new Set(show.map(k => k.split("[")[0]))] }) }, "Chạy lại phần hỏng") : null));
+}
+function nameOf(key) {
+  const m = key.match(/^([^[]+)(?:\[(.*)\])?$/), x = S.sc && S.sc.scenarios.find(y => y.id === m[1]);
+  return (x ? x.name : m[1]) + (m[2] ? ` (${m[2]})` : "");
+}
+function spark(hist) {
+  const n = hist.length, max = Math.max(5, ...hist.map(p => p.ms)), X = i => n < 2 ? 70 : 2 + i * 68 / (n - 1), Y = v => 20 - 17 * v / max;
+  return s("svg", { viewBox: "0 0 72 22", "aria-hidden": "true" },
+    s("polyline", { points: hist.map((p, i) => X(i).toFixed(1) + "," + Y(p.ms).toFixed(1)).join(" "), fill: "none", stroke: "var(--pass)", "stroke-width": 1.5, "stroke-linejoin": "round" }),
+    hist.map((p, i) => p.state === "up" ? null : s("rect", { x: X(i) - 1.5, y: 2, width: 3, height: 18, fill: p.state === "down" ? "var(--fail)" : "var(--err)" })));
+}
+function system() {
+  const hs = S.ov.health, off = hs.filter(x => x.state !== "up").length;
+  return h("section", { class: "sec" },
+    h("header", {}, h("h2", {}, "Hệ thống"), h("p", { class: "muted" }, !hs.length ? "Đang kiểm tra kết nối" : off ? `${off} trong ${hs.length} thành phần có vấn đề` : `${hs.length} thành phần hoạt động, kiểm tra lại mỗi 5 giây`)),
+    h("div", { class: "sys" }, Object.keys(KIND).map(k => h("div", {}, h("h3", {}, KIND[k]), hs.filter(x => x.kind === k).map(x => {
+      const open = S.openNodes.has(x.id);
+      return [h("button", { class: "node", "aria-expanded": String(open), tip: `${x.name}: ${LABEL[x.state]}\nPhản hồi ${dur(x.latency_ms)}\nCao nhất 5 phút qua: ${dur(Math.max(...x.history.map(p => p.ms)))}`,
+        onclick: () => { open ? S.openNodes.delete(x.id) : S.openNodes.add(x.id); $("sys").replaceChildren(system()); } },
+        icon(x.state), h("b", {}, x.name), spark(x.history), h("span", {}, x.state === "down" ? "Mất" : dur(x.latency_ms))),
+      open || x.state !== "up" ? h("dl", { class: "facts" }, x.error ? h("dd", { class: "bad" }, x.error) : null, (x.detail || []).map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])) : null];
+    })))));
+}
+function charts() {
+  const runs = S.ov.runs.slice(0, 30).reverse(); if (runs.length < 2) return null;
+  const W = 600, H = 170, L = 40, B = 22, slot = (W - L) / 30, bw = Math.min(14, slot - 4);
+  const x0 = i => L + (30 - runs.length + i) * slot + (slot - bw) / 2;
+  const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 4, 5, 10].map(k => k * p).find(k => k >= v); };
+  const frame = (max, fmt) => [0, .5, 1].map(f => { const y = (H - B) * (1 - f) + 4 * f; return [s("line", { class: "grid", x1: L, x2: W, y1: y, y2: y }), s("text", { x: L - 8, y: y + 4, "text-anchor": "end" }, fmt(max * f))]; });
+  const label = r => `${when(r.started_at)}\n${r.totals.passed || 0} đạt, ${r.totals.failed || 0} sai, ${r.totals.error || 0} lỗi\n${dur(r.duration_ms)}${r.filter ? "\n" + r.filter : ""}`;
+  const maxN = nice(Math.max(...runs.map(r => r.totals.total))), maxD = nice(Math.max(...runs.map(r => r.duration_ms), 10)), y = (v, m) => (H - B - 4) * v / m;
+  const hit = (r, i) => s("rect", { x: x0(i) - (slot - bw) / 2, y: 0, width: slot, height: H - B, fill: "transparent", tabindex: 0, role: "link", "aria-label": label(r), style: { cursor: "pointer" }, tip: label(r), onclick: () => goRun(r.id), onkeydown: e => e.key === "Enter" && goRun(r.id) });
+  const ends = () => [s("text", { x: x0(0), y: H - 4 }, when(runs[0].started_at)), s("text", { x: W, y: H - 4, "text-anchor": "end" }, "Mới nhất")];
+  const line = runs.map((r, i) => [x0(i) + bw / 2, H - B - y(r.duration_ms, maxD)]);
+  return h("div", { class: "charts" },
+    h("section", { class: "sec" }, h("header", {}, h("h2", {}, "Kết quả các lượt gần đây"), h("div", { class: "legend" }, [["Đạt", "--pass"], ["Sai", "--fail"], ["Lỗi", "--err"]].map(([a, c]) => h("span", {}, h("i", { style: { background: `var(${c})` } }), a)))),
+      h("div", { class: "chart" }, s("svg", { viewBox: `0 0 ${W} ${H}` }, frame(maxN, v => nf.format(v)), runs.map((r, i) => {
+        let base = H - B; return [[["passed", "--pass"], ["failed", "--fail"], ["error", "--err"]].map(([k, c]) => {
+          const v = r.totals[k] || 0; if (!v) return null; const hh = Math.max(3, y(v, maxN)); base -= hh; return s("rect", { x: x0(i), y: base, width: bw, height: Math.max(1, hh - 2), rx: 2, fill: `var(${c})` }); }), hit(r, i)]; }), ends()))),
+    h("section", { class: "sec" }, h("header", {}, h("h2", {}, "Thời gian chạy"), h("p", { class: "muted small" }, "Lượt chạy một phần thường ngắn hơn")),
+      h("div", { class: "chart" }, s("svg", { viewBox: `0 0 ${W} ${H}` }, frame(maxD, v => dur(v).replace("<1 ms", "0")), s("polyline", { points: line.map(p => p.join(",")).join(" "), fill: "none", stroke: "var(--pass)", "stroke-width": 2, "stroke-linejoin": "round" }),
+        line.map(p => s("circle", { cx: p[0], cy: p[1], r: 4, fill: "var(--pass)", stroke: "var(--panel)", "stroke-width": 2 })), runs.map(hit), ends()))));
+}
+function stability() {
+  const known = S.sc ? new Set(S.sc.scenarios.map(x => x.id)) : null;
+  const rows = Object.entries(S.ov.history).filter(([k]) => !known || known.has(k.split("[")[0])).map(([k, c]) => {
+    const ran = c.filter(x => x.status === "passed" || bad(x.status)), ok = ran.filter(x => x.status === "passed");
+    const ms = ok.map(x => x.ms).sort((a, b) => a - b);
+    return { k, c, rate: ran.length ? ok.length / ran.length : null, mid: ms.length ? ms[Math.floor(ms.length / 2)] : null, flaky: c.some(x => x.flaky) };
+  }).sort((a, b) => (a.rate ?? 2) - (b.rate ?? 2) || a.k.localeCompare(b.k));
+  if (!rows.length) return null;
+  return h("section", { class: "sec" }, h("header", {}, h("h2", {}, "Độ ổn định từng kịch bản"), h("p", { class: "muted" }, "20 lượt gần nhất, mới nhất ở bên trái. Kém ổn định xếp trước.")),
+    h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Kịch bản"), h("th", {}, "Các lượt"), h("th", { class: "num" }, "Tỉ lệ đạt"), h("th", { class: "num" }, "Thời gian giữa"))),
+      h("tbody", {}, rows.map(r => h("tr", {}, h("td", {}, h("button", { class: "link", onclick: () => goRun(r.c[0].run, r.k) }, nameOf(r.k)), r.flaky ? h("div", { class: "small muted" }, "Từng phải chạy lại mới đạt") : null),
+        h("td", {}, h("div", { class: "cells" }, r.c.map(x => h("button", { class: "cell " + x.status, "aria-label": `${LABEL[x.status]}, lượt ${x.run}`, tip: `${LABEL[x.status]}${x.flaky ? " sau khi chạy lại" : ""}, ${dur(x.ms)}\nLượt ${x.run}`, onclick: () => goRun(x.run, r.k) }, x.status === "passed" ? (x.flaky ? "~" : "") : GLYPH[x.status])),
+          Array.from({ length: Math.max(0, 20 - r.c.length) }, () => h("span", { class: "cell none" })))),
+        h("td", { class: "num" }, r.rate == null ? "" : Math.round(r.rate * 100) + "%"), h("td", { class: "num" }, dur(r.mid))))))));
+}
+
+/* ---------- scenarios ---------- */
+function viewScenarios() {
+  const all = S.sc.scenarios, tags = [...new Set(all.flatMap(x => x.tags || []))].sort();
+  const cols = S.ov.health.map(x => x.id), extra = [...new Set(all.flatMap(x => x.components || []))].filter(c => !cols.includes(c)), comps = [...cols, ...extra];
+  const q = S.q.toLowerCase(), rows = all.filter(x => (!S.tags.size || (x.tags || []).some(t => S.tags.has(t))) && (x.name + " " + x.id + " " + (x.owner || "")).toLowerCase().includes(q));
+  const allPicked = rows.length && rows.every(x => S.pick.has(x.id));
+  return [h("section", { class: "sec" },
+    h("header", {}, h("h2", {}, "Kịch bản"), h("p", { class: "muted" }, `${all.length} kịch bản, ${all.reduce((n, x) => n + Math.max(1, x.cases.length), 0)} lần kiểm thử. Ô xanh là thành phần được kiểm tra trực tiếp, không tính bước chuẩn bị và dọn dẹp.`)),
+    S.sc.errors.length ? h("div", { class: "note failed" }, h("b", {}, "Có file chưa hợp lệ, chưa chạy được:"), S.sc.errors.map(e => h("p", { class: "small" }, e))) : null,
+    h("div", { class: "row" }, h("input", { type: "search", id: "q1", placeholder: "Tìm theo tên, id, nhóm phụ trách", "aria-label": "Tìm kịch bản", value: S.q, style: { width: "280px" }, oninput: e => { S.q = e.target.value; draw(); } }),
+      tags.map(t => h("button", { class: "chip", "aria-pressed": String(S.tags.has(t)), onclick: () => { S.tags.has(t) ? S.tags.delete(t) : S.tags.add(t); draw(); } }, t)),
+      h("button", { class: "btn go push", disabled: !S.pick.size || !!S.activeRun, onclick: () => start({ ids: [...S.pick] }) }, S.pick.size ? `Chạy ${S.pick.size} kịch bản đã chọn` : "Chọn kịch bản để chạy")),
+    rows.length ? h("div", { class: "scroll" }, h("table", { class: "cov" },
+      h("thead", {}, h("tr", {}, h("th", {}, h("input", { type: "checkbox", "aria-label": "Chọn tất cả", checked: !!allPicked, onchange: () => { rows.forEach(x => allPicked ? S.pick.delete(x.id) : S.pick.add(x.id)); draw(); } })), h("th", {}, "Tên"), h("th", {}, "Mức độ"), h("th", { class: "num" }, "Case"), comps.map(c => h("th", { class: "v" }, h("span", {}, comp(c).name, " ", h("small", { class: "muted" }, comp(c).kind)))))),
+      h("tbody", {}, rows.map(x => h("tr", {}, h("td", {}, h("input", { type: "checkbox", "aria-label": "Chọn " + x.name, checked: S.pick.has(x.id), onchange: e => { e.target.checked ? S.pick.add(x.id) : S.pick.delete(x.id); draw(); } })),
+        h("td", {}, h("button", { class: "link", onclick: () => source(x.id) }, h("b", {}, x.name)), h("div", {}, (x.tags || []).map(t => h("span", { class: "tag" }, t))), x.quarantine ? h("div", { class: "small" }, "Đang cách ly: " + x.quarantine) : null),
+        h("td", {}, SEV[x.severity]), h("td", { class: "num" }, Math.max(1, x.cases.length)),
+        comps.map(c => { const on = (x.components || []).includes(c); return h("td", { class: "d" }, on ? h("i", { role: "img", "aria-label": "Có kiểm tra " + comp(c).name }) : null); })))),
+      h("tfoot", {}, h("tr", {}, h("td"), h("td", { colspan: 3 }, "Số kịch bản kiểm tra"), comps.map(c => h("td", { class: "d" }, all.filter(x => (x.components || []).includes(c)).length))))))
+      : h("div", { class: "empty" }, h("h3", {}, "Không có kịch bản nào khớp"), h("button", { class: "btn", onclick: () => { S.q = ""; S.tags.clear(); draw(); } }, "Bỏ bộ lọc")))];
+}
+async function source(id) {
+  try {
+    const r = await api("scenarios/" + encodeURIComponent(id) + "/source"), d = $("dlg");
+    d.replaceChildren(h("div", { style: { display: "grid", gap: "12px" } }, h("div", { class: "row" }, h("h2", {}, r.file), h("button", { class: "btn push", onclick: () => d.close() }, "Đóng")), h("pre", { tabindex: 0 }, r.yaml),
+      h("div", { class: "row" }, h("button", { class: "btn go", disabled: !!S.activeRun, onclick: () => { d.close(); start({ ids: [id] }); } }, "Chạy kịch bản này"), copyBtn(() => r.yaml, "Sao chép YAML"))));
+    d.showModal();
+  } catch (e) { toast(e.message); }
+}
+const copyBtn = (get, label) => h("button", { class: "btn tiny", onclick: async () => { try { await navigator.clipboard.writeText(get()); toast("Đã sao chép"); } catch { toast("Trình duyệt không cho sao chép, hãy bôi đen để chép"); } } }, label);
+
+/* ---------- runs ---------- */
+function viewRuns() {
+  const act = S.activeRun ? [S.activeRun] : [], rows = [...act, ...S.ov.runs.filter(r => !act.length || r.id !== act[0].id)];
+  if (!rows.length) return h("div", { class: "empty" }, h("h2", {}, "Chưa có lượt chạy nào"), h("p", {}, "Bấm Chạy tất cả, hoặc dùng lệnh soat run. Kết quả từ dòng lệnh cũng hiện ở đây."));
+  return h("section", { class: "sec" }, h("header", {}, h("h2", {}, "Lượt chạy"), h("p", { class: "muted" }, "40 lượt gần nhất")),
+    h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Kết quả", "Lúc", "Nguồn", "Phạm vi"].map(x => h("th", {}, x)), ["Đạt", "Sai", "Lỗi", "Thời gian"].map(x => h("th", { class: "num" }, x)))),
+      h("tbody", {}, rows.map(r => h("tr", {}, h("td", {}, status(r.status)), h("td", {}, h("a", { href: "#/lan-chay/" + r.id }, when(r.started_at))), h("td", {}, (TRIG[r.trigger] || r.trigger) + (r.commit ? ", " + r.commit : "")), h("td", {}, r.filter || "Toàn bộ"),
+        h("td", { class: "num" }, r.totals.passed || 0), h("td", { class: "num" }, r.totals.failed || 0), h("td", { class: "num" }, r.totals.error || 0), h("td", { class: "num" }, dur(r.duration_ms))))))));
+}
+function viewRun() {
+  const r = S.run; if (!r) return null;
+  const t = r.totals, FL = { all: "Tất cả", bad: "Không đạt", passed: "Đạt" }, q = S.q.toLowerCase();
+  const rows = r.scenarios.filter(x => (S.filter === "all" || (S.filter === "bad" ? bad(x.status) : x.status === S.filter)) && (x.name + x.key).toLowerCase().includes(q));
+  const failed = [...new Set(r.scenarios.filter(x => bad(x.status)).map(x => x.id))];
+  return [h("section", { class: "sec" },
+    h("header", {}, h("h2", {}, `Lượt ${when(r.started_at)}`), status(r.status), h("span", { class: "muted" }, `${r.env}, ${TRIG[r.trigger] || r.trigger}${r.filter ? ", " + r.filter : ""}, ${dur(r.status === "running" ? Date.now() - new Date(r.started_at) : r.duration_ms)}`),
+      baked ? null : h("div", { class: "row push" }, r.status === "running" ? h("button", { class: "btn", onclick: () => stop(r.id) }, "Dừng")
+        : [failed.length ? h("button", { class: "btn", disabled: !!S.activeRun, onclick: () => start({ ids: failed }) }, "Chạy lại phần hỏng") : null, h("a", { href: `api/runs/${r.id}/report.html`, download: true }, "Tải báo cáo HTML"), h("a", { href: `api/runs/${r.id}/junit.xml`, download: true }, "Tải JUnit")])),
+    progress(t)),
+  h("div", { class: "run" },
+    h("aside", { class: "list" }, h("div", { class: "tools" }, h("input", { type: "search", id: "q2", placeholder: "Tìm kịch bản", "aria-label": "Tìm kịch bản", value: S.q, oninput: e => { S.q = e.target.value; draw(); } }),
+      h("div", { class: "row", style: { gap: "6px" } }, Object.entries(FL).map(([k, l]) => h("button", { class: "chip", "aria-pressed": String(S.filter === k), onclick: () => { S.filter = k; draw(); } }, l + " " + (k === "all" ? t.total : k === "bad" ? (t.failed || 0) + (t.error || 0) : t.passed || 0))))),
+      rows.length ? rows.map(x => h("button", { class: "item", "aria-current": S.scen && S.scen.key === x.key ? "true" : null, onclick: () => { S.mark = null; baked ? (S.scen = x, draw()) : goRun(r.id, x.key); } }, icon(x.status), h("span", {}, x.name, x.case ? h("div", { class: "small muted" }, x.case) : null, x.quarantine ? h("div", { class: "small muted" }, "Đang cách ly") : null, x.flaky ? h("div", { class: "small muted" }, "Chập chờn") : null), h("span", { class: "small muted" }, x.status === "pending" ? "" : dur(x.duration_ms))))
+        : h("p", { class: "muted", style: { padding: "16px" } }, "Không có kịch bản nào khớp bộ lọc.")),
+    S.scen ? scenario(S.scen) : null)];
+}
+function scenario(x) {
+  const steps = x.steps || [];
+  const flagged = steps.filter(y => bad(y.status) && y.kind !== "use" && y.kind !== "parallel");
+  return h("article", { class: "detail" },
+    h("header", { style: { display: "grid", gap: "6px" } }, h("div", { class: "row" }, h("h2", {}, x.name + (x.case ? ` (${x.case})` : "")), status(x.status)),
+      x.description ? h("p", {}, x.description) : null,
+      h("p", { class: "muted small" }, [`${x.file}`, x.owner && "phụ trách: " + x.owner, "mức độ: " + SEV[x.severity].toLowerCase(), x.attempt > 1 && "lần thử thứ " + x.attempt].filter(Boolean).join(", ")),
+      x.trace_id ? h("p", { class: "muted small" }, "Trace ID: ", h("code", {}, x.trace_id), " ", copyBtn(() => x.trace_id, "Sao chép")) : null),
+    x.quarantine ? h("div", { class: "note" }, "Đang cách ly: " + x.quarantine) : null,
+    x.message ? h("div", { class: "note " + x.status }, x.message) : null,
+    (x.prior || []).map((m, i) => h("div", { class: "note" }, `Lần ${i + 1} không đạt: ${m}`)),
+    steps.length ? lanes(x, steps) : h("p", { class: "muted" }, "Kịch bản này chưa có bước nào chạy."),
+    steps.length ? h("div", { class: "steps" }, [["setup", "Chuẩn bị"], ["steps", "Kiểm tra"], ["teardown", "Dọn dẹp"]].map(([p, l]) => { const g = steps.filter(y => y.phase === p); return g.length ? [h("h3", {}, l), g.map(y => stepRow(x, y, flagged))] : null; })) : null);
+}
+function lanes(x, steps) {
+  const leaf = steps.filter(y => y.kind !== "use" && y.kind !== "parallel" && y.kind !== "set" && y.status !== "skipped" && y.status !== "pending");
+  if (!leaf.length) return null;
+  const end = y => y.start_ms + (y.duration_ms || (y.status === "running" ? 30 : 0)), total = Math.max(...leaf.map(end), 1), pc = v => (100 * v / total) + "%";
+  const order = { service: 0, postgres: 1, redis: 2, kafka: 3 }, ids = [...new Set(leaf.map(y => y.component || ""))].sort((a, b) => (order[a.split(":")[0]] ?? 9) - (order[b.split(":")[0]] ?? 9) || a.localeCompare(b));
+  const span = p => { const g = leaf.filter(y => y.phase === p); return g.length ? [Math.min(...g.map(y => y.start_ms)), Math.max(...g.map(end))] : null; };
+  const shade = ["setup", "teardown"].map(p => span(p)).filter(Boolean);
+  return h("section", { class: "sec" }, h("header", {}, h("h3", {}, "Diễn biến theo thành phần"), h("p", { class: "muted small" }, "Thanh sọc là bước có chờ. Vùng tối là chuẩn bị và dọn dẹp. Bấm vào thanh để xem bằng chứng.")),
+    h("div", { class: "lanes" }, h("div", {},
+      h("div", { class: "lane" }, h("span"), h("div", { class: "axis" }, [0, .25, .5, .75, 1].map(f => h("span", { style: { left: f * 100 + "%" } }, f ? dur(total * f) : "0")))),
+      ids.map(id => {
+        const c = id ? comp(id) : { kind: "Hàm Go, chờ", name: "Khác" }, ends = [];
+        const placed = leaf.filter(y => (y.component || "") === id).map(y => { // parallel steps stack instead of hiding each other
+          let r = ends.findIndex(e => e <= y.start_ms); if (r < 0) r = ends.length; ends[r] = Math.max(end(y), y.start_ms + total * .008); return [y, r];
+        });
+        return h("div", { class: "lane" }, h("b", {}, c.name, h("small", {}, c.kind)), h("div", { class: "track", style: { height: Math.max(42, ends.length * 18 + 10) + "px" } },
+          shade.map(([a, b]) => h("i", { class: "phase", style: { left: pc(a), width: pc(b - a) } })),
+          placed.map(([y, r]) => h("button", { class: `blk ${y.status} ${y.polls > 1 || (y.request && y.request.within) ? "wait" : ""}`, "aria-label": `${y.name}, ${LABEL[y.status]}`, tip: `${y.name}\n${LABEL[y.status]}, ${dur(y.duration_ms)}${y.polls > 1 ? `, thử ${y.polls} lần` : ""}\nBắt đầu ở ${dur(y.start_ms)}`,
+            style: { left: `min(${pc(y.start_ms)}, calc(100% - 4px))`, width: pc(end(y) - y.start_ms), top: 6 + r * 18 + "px" },
+            onclick: () => { S.mark = y.index; S.openSteps.add(x.key + "#" + y.index); draw(); const el = $("step-" + y.index); if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }))));
+      }))));
+}
+function stepRow(x, y, flagged) {
+  const k = x.key + "#" + y.index, first = flagged[0] === y && !S.openSteps.has("-" + k), open = S.openSteps.has(k) || first;
+  const c = y.component ? comp(y.component) : null;
+  const d = h("details", { class: `step ${y.status} ${S.mark === y.index ? "mark" : ""}`, id: "step-" + y.index, open },
+    h("summary", { style: { paddingLeft: 16 + y.depth * 22 + "px" } }, icon(y.status), h("span", {}, y.name), h("span", { class: "muted small where" }, c ? `${c.kind} ${c.name}` : ""), h("span", { class: "muted small num" }, y.status === "skipped" ? "" : dur(y.duration_ms))));
+  const fill = () => { if (d.childElementCount < 2) d.append(evidence(y)); };
+  if (open) fill();
+  d.addEventListener("toggle", () => { if (d.open) { fill(); S.openSteps.add(k); S.openSteps.delete("-" + k); } else { S.openSteps.delete(k); S.openSteps.add("-" + k); } });
+  return d;
+}
+const js = v => typeof v === "string" ? v : JSON.stringify(v, null, 2), one = v => v === undefined ? "" : JSON.stringify(v);
+function evidence(y) {
+  const box = (title, v, extra) => v == null ? null : h("div", {}, h("header", {}, h("b", { class: "small" }, title), extra || copyBtn(() => js(v), "Sao chép")), h("pre", { tabindex: 0 }, js(v)));
+  const kids = [
+    y.error ? h("div", { class: "note " + y.status }, y.error) : null,
+    y.polls > 1 ? h("p", { class: "small muted" }, `Đã thử ${y.polls} lần. Bằng chứng bên dưới là của lần cuối.`) : null,
+    (y.checks || []).length ? h("div", { style: { overflowX: "auto" } }, h("table", { class: "checks" }, h("thead", {}, h("tr", {}, ["", "Vị trí", "Phép so", "Cần", "Nhận"].map(t => h("th", {}, t)))),
+      h("tbody", {}, y.checks.map(c => h("tr", { class: c.ok ? "" : "no" }, h("td", {}, icon(c.ok ? "passed" : "failed")), h("td", {}, h("code", {}, c.path)), h("td", {}, c.op), h("td", {}, h("code", {}, one(c.want))), h("td", {}, h("code", {}, c.op === "schema" ? (c.ok ? "đúng schema" : c.message) : one(c.got)))))))) : null,
+    y.captured && Object.keys(y.captured).length ? h("p", { class: "small" }, "Lưu biến: ", Object.entries(y.captured).map(([a, b], i) => [i ? ", " : "", h("code", {}, `${a} = ${one(b)}`)])) : null,
+    y.request != null || y.response != null ? h("div", { class: "ev" }, box("Yêu cầu", y.request, y.curl ? copyBtn(() => y.curl, "Sao chép cURL") : null), box("Kết quả", y.response)) : null
+  ].filter(Boolean);
+  return h("div", { class: "body" }, kids.length ? kids : h("p", { class: "muted small" }, y.status === "skipped" ? "Bước này không chạy." : y.kind === "use" || y.kind === "parallel" ? "Xem các bước con bên dưới." : "Không có dữ liệu thêm."));
+}
+
+/* ---------- boot ---------- */
+let es;
+function boot() {
+  load();
+  if (baked || es) return;
+  es = new EventSource("api/events");
+  es.onopen = () => { S.live = true; refresh(); };
+  es.onerror = () => { if (S.live) { S.live = false; drawTop(); } if (es.readyState === 2) { es = null; setTimeout(boot, 3000); } };
+  es.addEventListener("health", e => { if (!S.ov) return; S.ov.health = JSON.parse(e.data); if (route().view === "tong-quan" && $("sys") && $("tip").hidden) $("sys").replaceChildren(system()); });
+  es.addEventListener("run", refresh);
+}
+document.documentElement.dataset.theme = mem.get("soat-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+addEventListener("hashchange", () => { S.mark = null; const r = route(); if (r.view === "lan-chay" && r.id && S.run && S.run.id !== r.id) { S.q = ""; S.filter = "all"; S.openSteps.clear(); S.autoPick = true; } if (!r.id) S.q = ""; load(); });
+boot();
+</script>
+</body>
+</html>

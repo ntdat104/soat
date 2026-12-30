@@ -1,0 +1,40 @@
+id: order-authorization
+name: Không xem được đơn của người khác
+tags: [api, security, smoke]
+owner: order
+severity: critical
+vars: { sku: "SKU-{{ .uid }}" }
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}" }
+  - use: login
+    with: { email: "chu+{{ .uid }}@example.com" }
+    capture: { ownerToken: token }
+  - use: login
+    with: { email: "khac+{{ .uid }}@example.com" }
+    capture: { otherToken: token }
+steps:
+  - id: create
+    name: Chủ đơn tạo đơn
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .ownerToken }}" }
+      json: { sku: "{{ .sku }}", qty: 1 }
+    expect: { status: 201 }
+    capture: { orderId: body.id }
+  - name: Các truy cập trái phép
+    parallel:
+      - name: Không có token
+        http: { service: order, path: "/v1/orders/{{ .orderId }}" }
+        expect: { status: 401, body.error.code: UNAUTHENTICATED }
+      - name: Token bịa
+        http: { service: order, path: "/v1/orders/{{ .orderId }}", headers: { Authorization: Bearer khong-co-that } }
+        expect: { status: 401 }
+      - name: Người khác nhận 404, không lộ là đơn có tồn tại
+        http: { service: order, path: "/v1/orders/{{ .orderId }}", headers: { Authorization: "Bearer {{ .otherToken }}" } }
+        expect: { status: 404, body.id: { exists: false } }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

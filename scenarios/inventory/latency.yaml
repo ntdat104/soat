@@ -1,0 +1,13 @@
+id: product-latency
+name: Đọc sản phẩm phản hồi dưới 300ms
+description: Chốt chặn suy giảm tốc độ rõ rệt. Không thay thế load test.
+tags: [performance]
+owner: inventory
+severity: normal
+steps:
+  - name: 40 lượt đọc, 5 luồng
+    repeat: { times: 40, concurrency: 5 }
+    http: { service: inventory, path: /v1/products/SKU-BOOK }
+    expect:
+      statuses.200: 40
+      "results.*.duration_ms": { every: { lt: 300 } }

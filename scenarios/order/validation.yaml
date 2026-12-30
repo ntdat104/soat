@@ -1,0 +1,50 @@
+id: order-validation
+name: Tạo đơn từ chối dữ liệu sai và không để lại dấu vết
+description: Ngoài mã lỗi, kịch bản xác nhận không có đơn trong DB và không có message nào lên Kafka.
+tags: [api, validation]
+owner: order
+severity: high
+vars:
+  sku: "SKU-{{ .uid }}"
+cases:
+  - { name: qty-bang-0,   vars: { body: { qty: 0 },     status: 422, error: { code: VALIDATION, fields: { qty: phải từ 1 đến 100 } } } }
+  - { name: qty-am,       vars: { body: { qty: -1 },    status: 422, error: { code: VALIDATION, fields: { qty: phải từ 1 đến 100 } } } }
+  - { name: qty-qua-lon,  vars: { body: { qty: 101 },   status: 422, error: { code: VALIDATION, fields: { qty: phải từ 1 đến 100 } } } }
+  - { name: thieu-qty,    vars: { body: {},             status: 422, error: { code: VALIDATION, fields: { qty: bắt buộc } } } }
+  - { name: qty-la-chuoi, vars: { body: { qty: "hai" }, status: 400, error: { code: BAD_JSON } } }
+  - { name: truong-la,    vars: { body: { qty: 1, amount: 1 }, status: 400, error: { code: BAD_JSON } } }
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}" }
+  - use: login
+    with: { email: "qa+{{ .uid }}@example.com" }
+    capture: { token: token }
+steps:
+  - name: "Gửi đơn sai: {{ .caseName }}"
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .token }}", Content-Type: application/json }
+      # Ghép body của case với SKU riêng của kịch bản
+      body: '{{ $b := .body }}{"sku":"{{ .sku }}"{{ range $k, $v := $b }},"{{ $k }}":{{ json $v }}{{ end }}}'
+    expect:
+      status: "{{ .status }}"
+      body: { schema: error.schema.json }
+      body.error: { like: "{{ .error }}" }
+  - name: Không để lại dấu vết
+    parallel:
+      - name: Không có đơn trong DB
+        postgres: { conn: orders, query: "select count(*) as n from orders where sku = $1", args: ["{{ .sku }}"] }
+        expect: { rows.0.n: 0 }
+      - name: Không có message trên Kafka
+        kafka:
+          conn: main
+          topic: shop.orders
+          consume: { match: { value.sku: "{{ .sku }}" }, exact: 0, within: 800ms }
+      - name: Tồn kho giữ nguyên
+        redis: { conn: stock, key: "stock:{ {{- .sku -}} }" }
+        expect: { value.available: "10" }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

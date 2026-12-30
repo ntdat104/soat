@@ -1,0 +1,26 @@
+name: e2e
+on:
+  pull_request:
+  push: { branches: [main] }
+  schedule: [{ cron: "17 19 * * *" }]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: make test
+      - run: make validate
+      - run: make docker-up
+      - name: Đợi dashboard
+        run: timeout 180 sh -c 'until curl -fs http://127.0.0.1:7788/healthz; do sleep 2; done'
+      - run: make docker-run
+      - name: Lấy báo cáo
+        if: always()
+        run: docker compose --env-file deploy/.env -f deploy/docker-compose.yml cp soat:/app/reports ./reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: soat-report, path: "reports/*.*" }

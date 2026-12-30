@@ -1,0 +1,115 @@
+name: soat
+x-redis-node: &redis-node
+  image: redis:7-alpine
+  command: redis-server --port 6379 --cluster-enabled yes --cluster-config-file nodes.conf --save ""
+  healthcheck: { test: [CMD, redis-cli, ping], interval: 2s, retries: 30 }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: soat, POSTGRES_PASSWORD: soat_local, POSTGRES_DB: postgres }
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck: { test: [CMD, pg_isready, -U, soat, -d, postgres], interval: 2s, retries: 30 }
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 2s, retries: 30 }
+
+  redis-node-1:
+    <<: *redis-node
+    ports: ["127.0.0.1:7001:6379"]
+  redis-node-2:
+    <<: *redis-node
+    ports: ["127.0.0.1:7002:6379"]
+  redis-node-3:
+    <<: *redis-node
+    ports: ["127.0.0.1:7003:6379"]
+
+  redis-cluster-init:
+    image: redis:7-alpine
+    depends_on:
+      redis-node-1: { condition: service_healthy }
+      redis-node-2: { condition: service_healthy }
+      redis-node-3: { condition: service_healthy }
+    entrypoint: [sh, -c]
+    command:
+      - |
+        redis-cli -h redis-node-1 cluster info | grep -q cluster_state:ok && exit 0
+        nodes=""
+        for n in 1 2 3; do nodes="$$nodes $$(getent hosts redis-node-$$n | awk '{print $$1}'):6379"; done
+        redis-cli --cluster create $$nodes --cluster-yes
+        until redis-cli -h redis-node-1 cluster info | grep -q cluster_state:ok; do sleep 1; done
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports: ["127.0.0.1:29092:29092"]
+    healthcheck:
+      test: [CMD-SHELL, "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  shop:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: [shopdemo]
+    environment:
+      BIND: 0.0.0.0
+      PG_ADMIN_DSN: postgres://soat:soat_local@postgres:5432/postgres
+      REDIS_ADDR: redis:6379
+      REDIS_CLUSTER_ADDRS: redis-node-1:6379,redis-node-2:6379,redis-node-3:6379
+      KAFKA_BROKERS: kafka:9092
+      SHOP_BUG: "${SHOP_BUG:-}"
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8082:8082"
+      - "127.0.0.1:8083:8083"
+      - "127.0.0.1:8084:8084"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      redis-cluster-init: { condition: service_completed_successfully }
+    healthcheck: { test: [CMD, wget, -qO-, "http://127.0.0.1:8082/healthz"], interval: 3s, retries: 40 }
+
+  soat:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    environment: &soat-env
+      SOAT_ENV: docker
+      SOAT_TOKEN: "${SOAT_TOKEN:?chạy bằng make docker-up, hoặc tự đặt SOAT_TOKEN}"
+      IDENTITY_URL: http://shop:8081
+      ORDER_URL: http://shop:8082
+      INVENTORY_URL: http://shop:8083
+      PAYMENT_URL: http://shop:8084
+      ORDERS_DSN: postgres://soat:soat_local@postgres:5432/shop_orders
+      INVENTORY_DSN: postgres://soat:soat_local@postgres:5432/shop_inventory
+      PAYMENTS_DSN: postgres://soat:soat_local@postgres:5432/shop_payments
+      REDIS_ADDR: redis:6379
+      REDIS_CLUSTER_1: redis-node-1:6379
+      REDIS_CLUSTER_2: redis-node-2:6379
+      REDIS_CLUSTER_3: redis-node-3:6379
+      KAFKA_BROKER: kafka:9092
+    ports: ["127.0.0.1:7788:7788"]
+    volumes:
+      - ../scenarios:/app/scenarios:ro
+      - ../flows:/app/flows:ro
+      - ../schemas:/app/schemas:ro
+      - reports:/app/reports
+    depends_on:
+      shop: { condition: service_healthy }
+
+volumes:
+  reports:

@@ -1,0 +1,49 @@
+# Môi trường chạy trên máy bạn, khớp với `make demo-up`.
+# ${TÊN:-giá trị mặc định} đọc từ biến môi trường. Đừng ghi mật khẩu thật vào đây.
+name: "${SOAT_ENV:-local}"
+
+services:
+  identity:  { base_url: "${IDENTITY_URL:-http://127.0.0.1:8081}",  health: /healthz, timeout: 5s }
+  order:     { base_url: "${ORDER_URL:-http://127.0.0.1:8082}",     health: /healthz, timeout: 10s }
+  inventory: { base_url: "${INVENTORY_URL:-http://127.0.0.1:8083}", health: /healthz, timeout: 5s }
+  payment:   { base_url: "${PAYMENT_URL:-http://127.0.0.1:8084}",   health: /healthz, timeout: 5s }
+
+# Mặc định chỉ đọc. allow_write chỉ nên bật ở môi trường test, để dọn dữ liệu.
+postgres:
+  orders:    { dsn: "${ORDERS_DSN:-postgres://soat:soat_local@127.0.0.1:5432/shop_orders}",       allow_write: true }
+  inventory: { dsn: "${INVENTORY_DSN:-postgres://soat:soat_local@127.0.0.1:5432/shop_inventory}", allow_write: true }
+  payments:  { dsn: "${PAYMENTS_DSN:-postgres://soat:soat_local@127.0.0.1:5432/shop_payments}",   allow_write: true }
+
+redis:
+  cache:
+    mode: standalone
+    addrs: ["${REDIS_ADDR:-127.0.0.1:6379}"]
+    allow_write: true
+  stock:
+    mode: cluster
+    addrs:
+      - "${REDIS_CLUSTER_1:-127.0.0.1:7001}"
+      - "${REDIS_CLUSTER_2:-127.0.0.1:7002}"
+      - "${REDIS_CLUSTER_3:-127.0.0.1:7003}"
+    allow_write: true
+
+kafka:
+  main:
+    brokers: ["${KAFKA_BROKER:-127.0.0.1:9092}"]
+    watch_groups: [payment-service, order-service]
+    allow_write: true
+    # tls: true
+    # sasl: { mechanism: scram-sha-512, username: "${KAFKA_USER}", password: "${KAFKA_PASS}" }
+
+vars:
+  password: "${DEMO_PASSWORD:-demo-pass}"
+
+run:
+  workers: 4
+  retries: 0
+  scenario_timeout: 60s
+  step_timeout: 20s
+  keep_runs: 200
+
+redact:
+  keys: []

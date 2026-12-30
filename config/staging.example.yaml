@@ -1,0 +1,29 @@
+# Mẫu cho môi trường thật. Sao chép thành staging.yaml rồi điền biến môi trường.
+# Mọi kết nối để chỉ đọc: soat sẽ từ chối exec, lệnh ghi Redis và produce.
+name: staging
+
+services:
+  order:
+    base_url: "${ORDER_URL}"
+    health: /healthz
+    headers: { X-Api-Key: "${ORDER_API_KEY}" }
+
+postgres:
+  orders: { dsn: "${ORDERS_DSN}", max_conns: 4 }
+
+redis:
+  cache: { mode: standalone, addrs: ["${REDIS_ADDR}"], password: "${REDIS_PASSWORD}", tls: true }
+  stock:
+    mode: cluster
+    addrs: ["${REDIS_CLUSTER_ADDR}"]
+    password: "${REDIS_PASSWORD}"
+    # Khi đi qua port-forward/NAT: địa chỉ node công bố -> địa chỉ bạn tới được.
+    # addr_map: { "10.0.3.11:6379": "127.0.0.1:16379" }
+
+kafka:
+  main:
+    brokers: ["${KAFKA_BROKER}"]
+    tls: true
+    sasl: { mechanism: scram-sha-512, username: "${KAFKA_USER}", password: "${KAFKA_PASS}" }
+
+run: { workers: 4, retries: 1, scenario_timeout: 90s }

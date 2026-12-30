@@ -1,0 +1,28 @@
+id: cleanup
+description: Xoá mọi dữ liệu gắn với một SKU ở cả ba database.
+params:
+  sku: null
+steps:
+  # Consumer có thể vẫn đang ghi khi kịch bản hỏng giữa chừng; xoá lúc đó sẽ sót dữ liệu.
+  - name: Chờ các đơn đang xử lý
+    postgres: { conn: orders, query: "select count(*) as pending from orders where sku = $1 and status = 'PENDING'", args: ["{{ .sku }}"] }
+    expect: { rows.0.pending: 0 }
+    eventually: { timeout: 10s }
+  - id: ids
+    name: Tìm đơn hàng đã tạo
+    postgres:
+      conn: orders
+      query: select coalesce(array_agg(id::text), '{}') as ids from orders where sku = $1
+      args: ["{{ .sku }}"]
+    capture: { ids: rows.0.ids }
+  - name: Xoá thanh toán
+    postgres: { conn: payments, exec: "delete from payments where order_id = any($1::uuid[])", args: ["{{ .ids }}"] }
+  - name: Xoá lịch sử đơn
+    postgres: { conn: orders, exec: "delete from order_history where order_id = any($1::uuid[])", args: ["{{ .ids }}"] }
+  - name: Xoá đơn
+    postgres: { conn: orders, exec: "delete from orders where sku = $1", args: ["{{ .sku }}"] }
+  - name: Xoá giữ hàng
+    postgres: { conn: inventory, exec: "delete from reservations where sku = $1", args: ["{{ .sku }}"] }
+  - name: Xoá sản phẩm
+    http: { service: inventory, method: DELETE, path: "/v1/products/{{ .sku }}" }
+    expect: { status: 204 }

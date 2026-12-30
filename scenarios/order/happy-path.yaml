@@ -1,0 +1,112 @@
+id: order-happy-path
+name: Đặt hàng đến khi thanh toán xong
+description: Đi qua 4 service, 3 database, Redis standalone, Redis Cluster và 2 topic Kafka.
+tags: [e2e, smoke, critical-path]
+owner: order
+severity: critical
+vars:
+  sku: "SKU-{{ .uid }}"
+  email: "qa+{{ .uid }}@example.com"
+  qty: 3
+  price: 150000
+setup:
+  - use: create-product
+    with: { sku: "{{ .sku }}", price: "{{ .price }}", stock: 10 }
+steps:
+  - use: login
+    with: { email: "{{ .email }}" }
+    capture: { token: token }
+
+  - id: create
+    name: Tạo đơn hàng
+    http:
+      service: order
+      method: POST
+      path: /v1/orders
+      headers: { Authorization: "Bearer {{ .token }}" }
+      json: { sku: "{{ .sku }}", qty: "{{ .qty }}" }
+    expect:
+      status: 201
+      headers.location: { matches: "^/v1/orders/" }
+      body: { schema: order.schema.json }
+      body.status: PENDING
+      body.amount: "{{ mul .qty .price }}"
+      duration_ms: { lt: 2000 }
+    capture: { orderId: body.id, amount: body.amount }
+
+  - name: Dữ liệu lan ra các hệ thống
+    parallel:
+      - id: order-row
+        name: Đơn đã ghi vào DB orders
+        postgres:
+          conn: orders
+          query: select user_email, sku, qty, amount from orders where id = $1
+          args: ["{{ .orderId }}"]
+        expect:
+          count: 1
+          rows.0: { like: { user_email: "{{ .email }}", sku: "{{ .sku }}", qty: "{{ .qty }}", amount: "{{ .amount }}" } }
+      - id: order-event
+        name: Có đúng một message order.created
+        kafka:
+          conn: main
+          topic: shop.orders
+          consume:
+            match: { value.order_id: "{{ .orderId }}" }
+            exact: 1
+            within: 10s
+        expect:
+          message.key: "{{ .orderId }}"
+          message.headers.event-type: order.created
+          message.value: { schema: order-created.schema.json }
+          message.value.amount: "{{ .amount }}"
+      - id: payment-event
+        name: Có đúng một message payment.completed
+        kafka:
+          conn: main
+          topic: shop.payments
+          consume:
+            match: { value.order_id: "{{ .orderId }}", value.type: payment.completed }
+            exact: 1
+            within: 10s
+      - id: reservation
+        name: Kho đã giữ hàng ở DB inventory
+        postgres:
+          conn: inventory
+          query: >
+            select p.stock, r.qty, r.released from products p
+            join reservations r using (sku) where r.order_id = $1
+          args: ["{{ .orderId }}"]
+        expect: { rows.0: { eq: { stock: 7, qty: 3, released: false } } }
+
+  - id: paid
+    name: Đơn chuyển sang PAID
+    http: { service: order, path: "/v1/orders/{{ .orderId }}", headers: { Authorization: "Bearer {{ .token }}" } }
+    expect: { status: 200, body.status: PAID }
+    eventually: { timeout: 15s, interval: 200ms }
+
+  - name: Kiểm tra trạng thái cuối
+    parallel:
+      - name: Lịch sử trạng thái đúng thứ tự
+        postgres: { conn: orders, query: "select status from order_history where order_id = $1 order by id", args: ["{{ .orderId }}"] }
+        expect: { "rows.*.status": { eq: [PENDING, PAID] } }
+      - name: Đơn được cache ở Redis standalone
+        redis: { conn: cache, key: "order:{{ .orderId }}" }
+        expect: { json.status: PAID, ttl_ms: { between: [1, 300000] } }
+      - name: Tồn kho trên Redis Cluster khớp
+        redis: { conn: stock, key: "stock:{ {{- .sku -}} }" }
+        expect: { type: hash, value.available: "7", slot: { between: [0, 16383] } }
+      - name: API thanh toán trả đúng số tiền
+        http: { service: payment, path: /v1/payments, query: { order_id: "{{ .orderId }}" } }
+        expect: { status: 200, body.status: COMPLETED, body.amount: "{{ .amount }}" }
+
+  - id: reconcile
+    name: Đối soát tiền giữa hai database
+    call: reconcile
+    with:
+      args: ["{{ .orderId }}"]
+      left:  { conn: orders,   query: "select id::text as key, amount from orders where id = $1" }
+      right: { conn: payments, query: "select order_id::text as key, amount from payments where order_id = $1" }
+    expect: { matched: 1, only_left: { empty: true }, only_right: { empty: true }, different: { empty: true } }
+teardown:
+  - use: cleanup
+    with: { sku: "{{ .sku }}" }

@@ -1,0 +1,5 @@
+.git
+bin
+reports
+.local
+deploy/.env

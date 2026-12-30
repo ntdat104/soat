@@ -1,0 +1,22 @@
+id: session-redis
+name: Phiên đăng nhập nằm trong Redis và có hạn
+tags: [redis, security, smoke]
+owner: identity
+severity: critical
+vars:
+  email: "qa+{{ .uid }}@example.com"
+steps:
+  - use: login
+    with: { email: "{{ .email }}" }
+    capture: { token: token }
+  - id: session
+    name: Kiểm tra khoá phiên trong Redis standalone
+    redis: { conn: cache, key: "session:{{ .token }}" }
+    expect:
+      exists: true
+      type: string
+      value: "{{ .email }}"
+      ttl_ms: { gt: 1700000, lte: 1800000 }
+teardown:
+  - name: Xoá phiên
+    redis: { conn: cache, cmd: [DEL, "session:{{ .token }}"] }

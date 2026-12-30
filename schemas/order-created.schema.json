@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["type", "order_id", "sku", "qty", "amount", "occurred_at"],
+  "properties": {
+    "type": { "const": "order.created" },
+    "order_id": { "type": "string", "format": "uuid" },
+    "sku": { "type": "string" },
+    "qty": { "type": "integer", "minimum": 1 },
+    "amount": { "type": "number" },
+    "occurred_at": { "type": "string", "format": "date-time" }
+  }
+}
